@@ -121,7 +121,35 @@ tasks:
         done
 
   # ---------------------------------------------------------------------------
-  # HTTP API wrapper
+  # Docker Compose stack (DooD — runs on host Docker daemon)
+  # ---------------------------------------------------------------------------
+  stack-up:
+    desc: Build and start the full stack (Ollama + API) in background.
+    cmds:
+      - docker compose up --build -d
+
+  stack-down:
+    desc: Stop and remove the stack containers.
+    cmds:
+      - docker compose down
+
+  stack-logs:
+    desc: Follow logs from all stack services.
+    cmds:
+      - docker compose logs -f
+
+  stack-ps:
+    desc: Show stack container status.
+    cmds:
+      - docker compose ps
+
+  stack-pull:
+    desc: "Pull a model into Ollama running in the stack (default: $LLM_DEFAULT_MODEL)."
+    cmds:
+      - docker compose exec ollama ollama pull "${MODEL:-${LLM_DEFAULT_MODEL:-ministral-3b:3b}}"
+
+  # ---------------------------------------------------------------------------
+  # HTTP API wrapper (local, without Docker)
   # ---------------------------------------------------------------------------
   api-start:
     desc: "Start the local-llm HTTP API wrapper (port $LLM_API_PORT)."

@@ -1,0 +1,11 @@
+.git
+.agents
+.devcontainer
+.env
+.env.local
+.tools
+.bin
+AGENTS.md
+Taskfile.yml
+renovate.json
+docs

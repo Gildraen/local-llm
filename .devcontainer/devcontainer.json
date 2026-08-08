@@ -12,7 +12,8 @@
     "ghcr.io/devcontainers-extra/features/go-task:1": {
       "version": "latest"
     },
-    "ghcr.io/devcontainers/features/github-cli:1": {}
+    "ghcr.io/devcontainers/features/github-cli:1": {},
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
   },
   "postCreateCommand": "bash ./.tools/install-tools.sh",
   "postStartCommand": "bash ./.tools/install-tools.sh",
