@@ -1,0 +1,164 @@
+version: '3'
+
+dotenv:
+  - .env
+  - .env.local
+
+tasks:
+  default:
+    desc: Show available tasks.
+    cmds:
+      - task --list
+
+  install-tools:
+    desc: Install local tool dependencies (Ollama, MCP server).
+    cmds:
+      - bash ./.tools/install-tools.sh
+
+  # ---------------------------------------------------------------------------
+  # Ollama
+  # ---------------------------------------------------------------------------
+  serve:
+    desc: Start the local Ollama server.
+    cmds:
+      - ollama serve
+
+  check:
+    desc: Check whether the local Ollama server is reachable.
+    cmds:
+      - curl --fail --silent --show-error "$OLLAMA_HOST/api/tags"
+
+  models:
+    desc: List models available in local Ollama.
+    cmds:
+      - ollama list
+
+  pull:
+    desc: "Pull a model into local Ollama cache (default: $LLM_DEFAULT_MODEL)."
+    cmds:
+      - ollama pull "${MODEL:-${LLM_DEFAULT_MODEL:-ministral-3b:3b}}"
+
+  config:
+    desc: Show effective generation config.
+    cmds:
+      - |
+        MODEL="${MODEL:-${LLM_DEFAULT_MODEL:-ministral-3b:3b}}"
+        CTX="${CTX:-${LLM_CONTEXT_SIZE:-4096}}"
+        TEMP="${TEMP:-${LLM_TEMPERATURE:-0.2}}"
+        TOP_P="${TOP_P:-${LLM_TOP_P:-0.9}}"
+        SEED="${SEED:-${LLM_SEED:-42}}"
+        NUM_PREDICT="${NUM_PREDICT:-${LLM_NUM_PREDICT:-256}}"
+        THINK="${THINK:-${LLM_THINK:-false}}"
+        PORT="${LLM_API_PORT:-3100}"
+
+        echo "MODEL=$MODEL"
+        echo "CTX=$CTX"
+        echo "TEMP=$TEMP"
+        echo "TOP_P=$TOP_P"
+        echo "SEED=$SEED"
+        echo "NUM_PREDICT=$NUM_PREDICT"
+        echo "THINK=$THINK"
+        echo "API_PORT=$PORT"
+
+  generate:
+    desc: "Run a prompt via Ollama API with env defaults. Override with PROMPT=, MODEL=, etc."
+    cmds:
+      - |
+        MODEL="${MODEL:-${LLM_DEFAULT_MODEL:-ministral-3b:3b}}"
+        PROMPT="${PROMPT:-Hello, what can you do?}"
+        CTX="${CTX:-${LLM_CONTEXT_SIZE:-4096}}"
+        TEMP="${TEMP:-${LLM_TEMPERATURE:-0.2}}"
+        TOP_P="${TOP_P:-${LLM_TOP_P:-0.9}}"
+        SEED="${SEED:-${LLM_SEED:-42}}"
+        NUM_PREDICT="${NUM_PREDICT:-${LLM_NUM_PREDICT:-256}}"
+        THINK="${THINK:-${LLM_THINK:-false}}"
+
+        PAYLOAD="$(MODEL="$MODEL" PROMPT="$PROMPT" THINK="$THINK" TEMP="$TEMP" TOP_P="$TOP_P" SEED="$SEED" CTX="$CTX" NUM_PREDICT="$NUM_PREDICT" node .tools/ollama/build-payload.js)"
+
+        curl --fail --silent --show-error "$OLLAMA_HOST/api/generate" \
+          --json "$PAYLOAD" | node -e "
+            const d = JSON.parse(require('fs').readFileSync(0,'utf8'));
+            console.log('--- response ---');
+            console.log(d.response);
+            console.log();
+            console.log('--- stats ---');
+            console.log('eval tokens  :', d.eval_count);
+            console.log('eval t/s     :', (d.eval_count / (d.eval_duration/1e9)).toFixed(2));
+            console.log('total time   :', (d.total_duration/1e9).toFixed(1) + 's');
+          "
+
+  bench:
+    desc: "Benchmark models via API (default: $LLM_BENCH_MODELS)."
+    cmds:
+      - |
+        MODELS="${MODELS:-${LLM_BENCH_MODELS:-ministral-3b:3b}}"
+        PROMPT="${PROMPT:-Summarize what a local LLM service is in 3 bullet points.}"
+        CTX="${CTX:-${LLM_CONTEXT_SIZE:-4096}}"
+        TEMP="${TEMP:-${LLM_TEMPERATURE:-0.2}}"
+        TOP_P="${TOP_P:-${LLM_TOP_P:-0.9}}"
+        SEED="${SEED:-${LLM_SEED:-42}}"
+        NUM_PREDICT="${NUM_PREDICT:-${LLM_NUM_PREDICT:-256}}"
+        THINK="${THINK:-${LLM_THINK:-false}}"
+
+        for model in $MODELS; do
+          echo "============================="
+          echo "=== $model ==="
+          echo "============================="
+          ollama pull "$model" 2>&1 | tail -n 1
+          for i in 1 2 3; do
+            PAYLOAD="$(MODEL="$model" PROMPT="$PROMPT" THINK="$THINK" TEMP="$TEMP" TOP_P="$TOP_P" SEED="$SEED" CTX="$CTX" NUM_PREDICT="$NUM_PREDICT" node .tools/ollama/build-payload.js)"
+            curl --silent "$OLLAMA_HOST/api/generate" \
+              --json "$PAYLOAD" \
+            | node -e "
+                const d = JSON.parse(require('fs').readFileSync(0,'utf8'));
+                const tps = (d.eval_count / (d.eval_duration/1e9)).toFixed(2);
+                const total = (d.total_duration/1e9).toFixed(1);
+                if ($i === 1) console.log('response:', d.response.split('\n').slice(0,3).join(' | '));
+                console.log('run $i: eval_tokens=' + d.eval_count + ' t/s=' + tps + ' total=' + total + 's');
+            "
+          done
+          echo
+        done
+
+  # ---------------------------------------------------------------------------
+  # HTTP API wrapper
+  # ---------------------------------------------------------------------------
+  api-start:
+    desc: "Start the local-llm HTTP API wrapper (port $LLM_API_PORT)."
+    cmds:
+      - node api/server.js
+
+  api-check:
+    desc: Check whether the local-llm API is up.
+    cmds:
+      - curl --fail --silent --show-error "http://localhost:${LLM_API_PORT:-3100}/health"
+
+  # ---------------------------------------------------------------------------
+  # Repo maintenance
+  # ---------------------------------------------------------------------------
+  status:
+    desc: Show current project state (model, git).
+    cmds:
+      - |
+        echo "=== local-llm status ==="
+        echo ""
+        model="${LLM_DEFAULT_MODEL:-ministral-3b:3b}"
+        echo "Model  : $model"
+        echo "Git    : $(git log --oneline -1 2>/dev/null || echo 'no commits yet')"
+        changed=$(git status --short 2>/dev/null | wc -l | tr -d ' ')
+        if [ "$changed" -eq 0 ]; then
+          echo "         working tree clean"
+        else
+          echo "         $changed fichier(s) modifie(s)"
+        fi
+
+  validate:
+    desc: Repository sanity check (executable bits).
+    cmds:
+      - |
+        git ls-files --stage \
+          .bin/mcp-run \
+          .tools/install-tools.sh \
+          .tools/ollama/install.sh \
+          .tools/mcp-server-github/install.sh \
+        | awk '$1 != "100755" { print "not executable in git: " $4; err=1 } END { exit err+0 }'

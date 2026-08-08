@@ -1,0 +1,7 @@
+.env
+.env.local
+.devcontainer/.gh/
+.devcontainer/.mcp/
+.tools/mcp-server-github/bin/
+.tools/mcp-server-github/node_modules/
+node_modules/

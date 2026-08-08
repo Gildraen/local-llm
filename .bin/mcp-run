@@ -1,0 +1,43 @@
+#!/bin/bash
+set -euo pipefail
+
+# Generic MCP server dispatcher
+# Usage: mcp-run <server-name>
+
+SERVER="${1:-}"
+
+# Resolve workspace root from this script path (works even when invoked via symlink).
+SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(dirname "$SCRIPT_PATH")"
+WORKSPACE_ROOT="$(dirname "$SCRIPT_DIR")"
+LOCAL_MCP_SERVER="$WORKSPACE_ROOT/.tools/mcp-server-github/bin/github-mcp-server"
+
+case "$SERVER" in
+  github)
+    # Prefer gh CLI token; fall back to file token.
+    TOKEN=$(gh auth token 2>/dev/null || true)
+    if [ -z "$TOKEN" ] && [ -n "${MCP_DATA_DIR:-}" ] && [ -f "$MCP_DATA_DIR/github/token" ]; then
+      TOKEN=$(cat "$MCP_DATA_DIR/github/token")
+    fi
+    if [ -z "$TOKEN" ]; then
+      echo "mcp-run: missing GitHub token (gh auth token or \$MCP_DATA_DIR/github/token)" >&2
+      exit 1
+    fi
+
+    if [ -x "$LOCAL_MCP_SERVER" ]; then
+      GITHUB_PERSONAL_ACCESS_TOKEN="$TOKEN" exec "$LOCAL_MCP_SERVER" stdio
+    fi
+
+    if command -v github-mcp-server >/dev/null 2>&1; then
+      GITHUB_PERSONAL_ACCESS_TOKEN="$TOKEN" exec github-mcp-server stdio
+    fi
+
+    echo "mcp-run: github-mcp-server not found. Run ./.tools/install-tools.sh from workspace root." >&2
+    exit 1
+    ;;
+  *)
+    echo "mcp-run: unknown server '${SERVER}'" >&2
+    echo "Available servers: github" >&2
+    exit 1
+    ;;
+esac
