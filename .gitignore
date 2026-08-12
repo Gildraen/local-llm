@@ -1,7 +1,10 @@
+.tools/*/node_modules/
+.tools/*/bin/
+node_modules/
+
+# Local env files — never commit secrets
 .env
 .env.local
-.devcontainer/.gh/
-.devcontainer/.mcp/
-.tools/mcp-server-github/bin/
-.tools/mcp-server-github/node_modules/
-node_modules/
+
+# Local notes — not tracked
+TODO.md
